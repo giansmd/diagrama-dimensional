@@ -822,9 +822,11 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
               <b>configuracion</b> (todo opcional):<br>
               • <code>titulo</code> — texto del título principal<br>
               • <code>color_ejes</code>, <code>color_fondo</code> — colores hex<br>
-              • <code>longitud_ejes</code> — largo de las flechas<br>
+              • <code>longitud_ejes</code> — longitud global de las flechas<br>
               • <code>angulos</code> — objeto <code>{ "inicio": 98, "paso": 51.4, "sentido": "horario" }</code> o array <code>[98, 50, 300]</code><br>
-              • <code>marcas_por_defecto</code> — <code>{ "cantidad": 4, "nombres": ["Día","Mes","Trimestre","Año"], "radio_inicio": 60, "paso_radio": 40 }</code><br><br>
+              • <code>marcas_por_defecto</code> — <code>{ "cantidad": 4, "nombres": ["Día","Mes","Trimestre","Año"], "radio_inicio": 60, "paso_radio": 40 }</code><br>
+              • <code>medidas</code> — objeto en <code>configuracion</code> con <code>titulo</code>, <code>color_fondo</code>, <code>x</code>, <code>y</code>, <code>ancho</code>, <code>alto</code> y <code>grupos</code> (cada grupo tiene <code>titulo</code> e <code>items</code>)<br>
+              • <code>puntos_flecha</code> — mapa opcional en <code>configuracion</code> por nombre de eje, con coordenadas <code>{ "x": 310, "y": 98 }</code>; también se admite <code>punto_flecha</code> dentro de cada dimensión<br><br>
               <b>dimensiones</b> (cada eje; el título puede ser lo que quieras):<br>
               • <code>nombre</code> — opcional (por defecto usa la clave)<br>
               • <code>corte</code> — array de niveles (también acepta <code>niveles</code>/<code>marcas</code> o texto "a, b, c")<br>
@@ -833,7 +835,7 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
               • <code>radio_inicio</code> / <code>paso_radio</code> — opcional por eje<br><br>
               <b>JSON detallado</b> (útil tras ajustar a mano): cada nivel puede llevar su radio exacto —
               <code>"corte": [{ "texto": "Año", "radio": 182 }, ...]</code> o <code>"radios": [60, 100]</code>.
-              <b>📋 Copiar JSON del diagrama actual</b> genera exactamente eso: ángulos reales (flechas movidas) y radios de las marcas, listo para editar y regenerar.
+              <b>📋 Copiar JSON del diagrama actual</b> genera exactamente eso: ángulos reales (flechas movidas), radios de las marcas, posición de cada punta (<code>punto_flecha</code>) y el recuadro de <code>medidas</code>, listo para editar y regenerar.
             </div>
 <pre class="quick-example">{
   "configuracion": {
@@ -845,6 +847,18 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
       "nombres": ["Nivel A", "Nivel B", "Nivel C"],
       "radio_inicio": 60,
       "paso_radio": 40
+    },
+    "medidas": {
+      "titulo": "Medidas",
+      "color_fondo": "#fff9c4",
+      "x": 649,
+      "y": 138,
+      "ancho": 290,
+      "alto": 294,
+      "grupos": [{ "titulo": "• Indicador:", "items": ["- Métrica 1", "- Métrica 2"] }]
+    },
+    "puntos_flecha": {
+      "DimCanal": { "x": 460, "y": 420 }
     }
   },
   "dimensiones": {
@@ -1784,6 +1798,18 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
       "nombres": ["Nivel A", "Nivel B", "Nivel C"],
       "radio_inicio": 60,
       "paso_radio": 40
+    },
+    "medidas": {
+      "titulo": "Medidas",
+      "color_fondo": "#fff9c4",
+      "x": 649,
+      "y": 138,
+      "ancho": 290,
+      "alto": 294,
+      "grupos": [{ "titulo": "• Indicador:", "items": ["- Métrica 1", "- Métrica 2"] }]
+    },
+    "puntos_flecha": {
+      "dimTiempo": { "x": 313, "y": 98 }
     }
   },
   "dimensiones": {
@@ -1846,6 +1872,10 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
       const cfg = (typeof data.configuracion === 'object' && data.configuracion) || {};
       const dims = getQuickDimensions(data);
       if (!dims.length) throw 'Falta "dimensiones" con al menos una dimensión.';
+      const arrowPoints = cfg.puntos_flecha || data.puntos_flecha || {};
+      if (!arrowPoints || typeof arrowPoints !== 'object' || Array.isArray(arrowPoints)) {
+        throw '"puntos_flecha" debe ser un objeto con nombre de eje y coordenadas x/y.';
+      }
 
       // --- ángulos ---
       const angCfg = cfg.angulos;
@@ -1871,6 +1901,7 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
         else axis.name = entry.key; // fallback: la clave del JSON (p.ej. "dimTiempo")
 
         // ángulo: explícito por eje > array global > inicio+paso*sentido
+        const point = d.punto_flecha || arrowPoints[axis.name] || arrowPoints[entry.key];
         if (d.angulo !== undefined && isFinite(parseFloat(d.angulo))) {
           axis.angle = parseFloat(d.angulo) % 360;
         } else if (anglesArr) {
@@ -1880,6 +1911,12 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
           axis.angle = ((startDeg + st * i * sentido) % 360 + 360) % 360;
         }
         if (axis.angle < 0) axis.angle += 360;
+
+        // Posición exacta de punta opcional; prevalece sobre el ángulo calculado.
+        if (point && isFinite(parseFloat(point.x)) && isFinite(parseFloat(point.y))) {
+          axis.tip = { x: parseFloat(point.x), y: parseFloat(point.y) };
+          axis.angle = ((Math.atan2(-(axis.tip.y - state.canvas.cy), axis.tip.x - state.canvas.cx) * 180 / Math.PI) % 360 + 360) % 360;
+        }
 
         // --- niveles: por eje (corte/niveles/marcas/campos/atributos) o defaults ---
         let niveles = null;
@@ -1962,8 +1999,27 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
           state.canvas.bgColor = cfg.color_fondo;
           document.getElementById('stage').style.backgroundColor = cfg.color_fondo;
         }
-        if (cfg.longitud_ejes !== undefined && isFinite(parseFloat(cfg.longitud_ejes))) {
+        if (typeof cfg.longitud_ejes !== 'undefined' && isFinite(parseFloat(cfg.longitud_ejes))) {
           state.canvas.axisLength = parseFloat(cfg.longitud_ejes);
+        }
+        if (cfg.medidas && typeof cfg.medidas === 'object') {
+          const m = cfg.medidas;
+          if (typeof m.titulo === 'string') state.medidas.title = m.titulo;
+          if (typeof m.color_fondo === 'string' && /^#[0-9a-f]{6}$/i.test(m.color_fondo)) state.medidas.bg = m.color_fondo;
+          if (m.x !== undefined && isFinite(parseFloat(m.x))) state.medidas.x = Math.round(parseFloat(m.x));
+          if (m.y !== undefined && isFinite(parseFloat(m.y))) state.medidas.y = Math.round(parseFloat(m.y));
+          if (m.ancho !== undefined && isFinite(parseFloat(m.ancho))) state.medidas.width = Math.round(parseFloat(m.ancho));
+          if (m.alto !== undefined && isFinite(parseFloat(m.alto))) state.medidas.height = Math.round(parseFloat(m.alto));
+          if (Array.isArray(m.grupos)) {
+            state.medidas.groups = m.grupos.map(g => ({
+              title: String(g && g.titulo !== undefined ? g.titulo : ''),
+              items: Array.isArray(g && g.items) ? g.items.map(String) : []
+            }));
+          }
+          state.medidas.x = Math.max(0, Math.min(state.canvas.width - 80, state.medidas.x));
+          state.medidas.y = Math.max(0, Math.min(state.canvas.height - 40, state.medidas.y));
+          state.medidas.width = Math.max(80, Math.min(state.canvas.width - state.medidas.x, state.medidas.width));
+          state.medidas.height = Math.max(60, Math.min(state.canvas.height - state.medidas.y, state.medidas.height));
         }
         syncInputs();
         renderAxesForm();
@@ -1999,6 +2055,8 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
           out.estilo = { color: a.estilo.color };
           if (typeof a.estilo.grosor === 'number') out.estilo.grosor = a.estilo.grosor;
         }
+        const tip = axisTipOf(a);
+        out.punto_flecha = { x: Math.round(tip.x * 10) / 10, y: Math.round(tip.y * 10) / 10 };
         dimensiones[k2] = out;
       });
       return JSON.stringify({
@@ -2006,7 +2064,16 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
           titulo: state.title.text,
           color_ejes: state.canvas.primaryColor,
           color_fondo: state.canvas.bgColor,
-          longitud_ejes: state.canvas.axisLength
+          longitud_ejes: state.canvas.axisLength,
+          medidas: {
+            titulo: state.medidas.title,
+            color_fondo: state.medidas.bg,
+            x: state.medidas.x,
+            y: state.medidas.y,
+            ancho: state.medidas.width,
+            alto: state.medidas.height,
+            grupos: state.medidas.groups.map(g => ({ titulo: g.title, items: [...g.items] }))
+          }
         },
         dimensiones
       }, null, 2);
