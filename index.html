@@ -833,9 +833,9 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
               • <code>angulo</code> — ángulo explícito de este eje<br>
               • <code>estilo</code> — <code>{ "color": "#hex", "grosor": 1.4 }</code><br>
               • <code>radio_inicio</code> / <code>paso_radio</code> — opcional por eje<br><br>
-              <b>JSON detallado</b> (útil tras ajustar a mano): cada nivel puede llevar su radio exacto —
-              <code>"corte": [{ "texto": "Año", "radio": 182 }, ...]</code> o <code>"radios": [60, 100]</code>.
-              <b>📋 Copiar JSON del diagrama actual</b> genera exactamente eso: ángulos reales (flechas movidas), radios de las marcas, posición de cada punta (<code>punto_flecha</code>) y el recuadro de <code>medidas</code>, listo para editar y regenerar.
+              <b>JSON detallado</b> (útil tras ajustar a mano): cada nivel puede llevar su radio exacto y la posición de su etiqueta —
+              <code>"corte": [{ "texto": "Año", "radio": 182, "x": 302, "y": 113, "anchor": "start" }, ...]</code> o <code>"radios": [60, 100]</code>.
+              <b>📋 Copiar JSON del diagrama actual</b> genera exactamente eso: ángulos reales (flechas movidas), radios de las marcas, posición de cada etiqueta (<code>x</code>/<code>y</code>/<code>anchor</code>), posición de cada punta (<code>punto_flecha</code>) y el recuadro de <code>medidas</code>, listo para editar y regenerar.
             </div>
 <pre class="quick-example">{
   "configuracion": {
@@ -1943,11 +1943,22 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
         // como objetos { "texto": "Día", "radio": 62 } (respuesta del
         // "Copiar JSON actual", round-trip completo).
         const radiosExplicit = Array.isArray(d.radios) ? d.radios : null;
+        const labelPos = [];
         axis.ticks = niveles.map((item, j) => {
           let texto2 = item, radio2 = null;
           if (typeof item === 'object' && item !== null) {
             texto2 = String(item.texto !== undefined ? item.texto : (item.nivel !== undefined ? item.nivel : (item.nombre !== undefined ? item.nombre : (item.etiqueta !== undefined ? item.etiqueta : 'Nivel ' + (j + 1)))));
             radio2 = quickNum(item.radio !== undefined ? item.radio : (item.r !== undefined ? item.r : item.posicion), null);
+            // Posición explícita de la etiqueta: { "x": 302, "y": 113, "anchor": "start" }
+            // (round-trip con "Copiar JSON del diagrama actual").
+            const lx = parseFloat(item.x), ly = parseFloat(item.y);
+            if (isFinite(lx) && isFinite(ly)) {
+              labelPos[j] = {
+                x: Math.round(lx),
+                y: Math.round(ly),
+                anchor: ['start', 'middle', 'end'].includes(item.anchor) ? item.anchor : null
+              };
+            }
           }
           let rr = radio2;
           if (rr === null && radiosExplicit && radiosExplicit[j] !== undefined && isFinite(parseFloat(radiosExplicit[j]))) {
@@ -1968,6 +1979,15 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
         // Auto-posicionar título y etiquetas de ESTE eje nuevo (sin tocar los
         // ejes existentes, que ya pueden tuvo ajustes manuales del usuario)
         updateAxisAutoPositions(axis);
+        // Las etiquetas con posición explícita (x/y/anchor) prevalecen sobre
+        // la auto-posición: se aplican después de ella.
+        labelPos.forEach((p, j) => {
+          if (p && axis.ticks[j]) {
+            axis.ticks[j].tx = p.x;
+            axis.ticks[j].ty = p.y;
+            if (p.anchor) axis.ticks[j].anchor = p.anchor;
+          }
+        });
       });
 
       return { axes, cfg };
@@ -2049,7 +2069,13 @@ Sesión de Chat, Captación / Conversión en Buyer)</textarea>
         const out = {
           nombre: a.name,
           angulo: Math.round(Math.atan2(-(axisTipOf(a).y - state.canvas.cy), axisTipOf(a).x - state.canvas.cx) * 180 / Math.PI * 10) / 10,
-          corte: (a.ticks || []).map(t => ({ texto: t.text, radio: t.r }))
+          corte: (a.ticks || []).map(t => ({
+            texto: t.text,
+            radio: t.r,
+            x: Math.round(t.tx),
+            y: Math.round(t.ty),
+            anchor: t.anchor || 'middle'
+          }))
         };
         if (a.estilo && a.estilo.color) {
           out.estilo = { color: a.estilo.color };
